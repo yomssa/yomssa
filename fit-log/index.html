@@ -46,6 +46,34 @@
       </div>
 
       <div class="card">
+        <h2>식단 <span class="badge" id="mealTotal"></span></h2>
+        <div id="mealList" class="meal-list"></div>
+
+        <button type="button" class="btn photo-btn" id="photoBtn">📷 사진으로 칼로리 분석</button>
+        <input type="file" id="photoInput" accept="image/*" hidden />
+
+        <form id="mealForm" class="ex-form" autocomplete="off">
+          <div class="seg slot-seg" id="slotSeg">
+            <button type="button" data-slot="breakfast">아침</button>
+            <button type="button" data-slot="lunch">점심</button>
+            <button type="button" data-slot="dinner">저녁</button>
+            <button type="button" data-slot="snack">간식</button>
+          </div>
+          <input type="text" id="mealName" placeholder="음식 이름 (예: 김밥, 바나나)" list="mealNames" required />
+          <datalist id="mealNames"></datalist>
+          <div class="row row3">
+            <label><span>개수</span><input type="number" inputmode="decimal" step="0.5" min="0" id="mealQty" placeholder="1" /></label>
+            <label><span>1개당 kcal</span><input type="number" inputmode="numeric" min="0" id="mealKcal" /></label>
+            <label><span>합계</span><output id="mealSum" class="sum">0</output></label>
+          </div>
+          <div class="form-actions">
+            <button type="button" class="btn ghost" id="mealCancel" hidden>취소</button>
+            <button type="submit" class="btn primary" id="mealSubmit">+ 음식 추가</button>
+          </div>
+        </form>
+      </div>
+
+      <div class="card">
         <h2>운동 <span class="badge" id="exCount"></span></h2>
         <ul class="ex-list" id="exList"></ul>
 
@@ -87,6 +115,11 @@
         <div class="stats" id="stats"></div>
       </div>
       <div class="card">
+        <h2>섭취 칼로리</h2>
+        <div id="kcalChart" class="chart"></div>
+        <p class="hint" id="kcalSummary"></p>
+      </div>
+      <div class="card">
         <h2>운동 횟수</h2>
         <div id="exHeat" class="heat"></div>
         <p class="hint" id="exSummary"></p>
@@ -98,6 +131,16 @@
       <div class="card">
         <h2>전체 기록</h2>
         <ul class="history" id="history"></ul>
+      </div>
+      <div class="card">
+        <h2>사진 칼로리 분석 설정</h2>
+        <p class="hint">음식 사진을 AI(Claude)가 보고 칼로리를 추정해요. 사용하려면 Anthropic API 키가 필요해요. 키는 이 휴대폰에만 저장되고, 사진 분석할 때 Anthropic에만 전송돼요. 백업 파일에는 들어가지 않아요.</p>
+        <input type="password" id="apiKey" placeholder="sk-ant-..." autocomplete="off" autocapitalize="off" spellcheck="false" />
+        <div class="form-actions" style="margin-top:8px">
+          <button class="btn ghost" id="apiKeyClear">지우기</button>
+          <button class="btn primary" id="apiKeySave">저장</button>
+        </div>
+        <p class="hint" id="apiKeyState"></p>
       </div>
       <div class="card">
         <h2>데이터 백업</h2>
@@ -118,8 +161,21 @@
     <button data-tab="history"><span>📅</span>전체 기록</button>
   </nav>
 
+  <div class="sheet-backdrop" id="sheet" hidden>
+    <div class="sheet" role="dialog" aria-modal="true" aria-labelledby="sheetTitle">
+      <h2 id="sheetTitle">사진 분석 결과</h2>
+      <img id="sheetImg" class="sheet-img" alt="" />
+      <div id="sheetBody"></div>
+      <div class="form-actions">
+        <button class="btn ghost" id="sheetClose">닫기</button>
+        <button class="btn primary" id="sheetAdd" hidden>선택한 음식 추가</button>
+      </div>
+    </div>
+  </div>
+
   <div class="toast" id="toast" role="status" aria-live="polite"></div>
 
   <script src="app.js"></script>
+  <script src="meals.js"></script>
 </body>
 </html>

@@ -3,17 +3,18 @@
 /* ---------- 저장소 ---------- */
 // 데이터 구조:
 // { weights: { "YYYY-MM-DD": { am: 70.1, pm: 70.6 } },
-//   workouts: { "YYYY-MM-DD": [ { id, name, sets, reps, kg, min, memo } ] } }
+//   workouts: { "YYYY-MM-DD": [ { id, name, sets, reps, kg, min, memo } ] },
+//   meals: { "YYYY-MM-DD": [ { id, slot, name, qty, kcal } ] } }   // kcal = 1개당 칼로리
 const KEY = 'fitlog.v1';
 
 function load() {
   try {
     const d = JSON.parse(localStorage.getItem(KEY));
     if (d && typeof d === 'object') {
-      return { weights: d.weights || {}, workouts: d.workouts || {} };
+      return { weights: d.weights || {}, workouts: d.workouts || {}, meals: d.meals || {} };
     }
   } catch (e) { /* 저장소 사용 불가 */ }
-  return { weights: {}, workouts: {} };
+  return { weights: {}, workouts: {}, meals: {} };
 }
 let db = load();
 function save() {
@@ -59,6 +60,7 @@ function setDate(k) {
   $('datePicker').value = k;
   $('dateLabel').textContent = prettyDate(k);
   resetForm();
+  if (typeof resetMealForm === 'function') resetMealForm();
   renderToday();
 }
 $('prevDay').onclick = () => setDate(addDays(current, -1));
@@ -221,6 +223,7 @@ function renderToday() {
   $('wPm').value = w.pm ?? '';
   renderWeightDiff();
   renderExercises();
+  if (typeof renderMeals === 'function') renderMeals();
 }
 
 /* ---------- 그래프 ---------- */
@@ -307,17 +310,19 @@ function renderChart() {
     return `<i class="${lv}" title="${k} · 운동 ${n}개"></i>`;
   }).join('');
   $('exSummary').textContent = `최근 ${heatDays.length}일 중 ${active}일 운동 · 총 ${total}개 종목`;
+  if (typeof renderKcalChart === 'function') renderKcalChart(days);
 }
 
 /* ---------- 전체 기록 ---------- */
 function renderHistory() {
-  const keys = [...new Set([...Object.keys(db.weights), ...Object.keys(db.workouts)])].sort().reverse();
+  const keys = [...new Set([...Object.keys(db.weights), ...Object.keys(db.workouts), ...Object.keys(db.meals)])].sort().reverse();
   $('history').innerHTML = keys.map((k) => {
     const w = db.weights[k] || {};
     const ws = [w.am != null ? `☀️${fmt(w.am)}` : '', w.pm != null ? `🌙${fmt(w.pm)}` : ''].filter(Boolean).join(' ');
     const ex = (db.workouts[k] || []).map((e) => e.name + (exDetail(e) ? ` (${exDetail(e)})` : '')).join(', ');
     return `<li data-date="${k}">
       <div class="h-date"><span>${esc(prettyDate(k))}</span><span class="h-w">${ws}</span></div>
+      ${(db.meals[k] || []).length ? `<div class="h-ex">🍽️ ${dayKcal(k).toLocaleString()}kcal · ${esc(db.meals[k].map((m) => m.name).join(', '))}</div>` : ''}
       ${ex ? `<div class="h-ex">🏋️ ${esc(ex)}</div>` : ''}
     </li>`;
   }).join('');
@@ -369,7 +374,7 @@ $('importFile').onchange = async (e) => {
     const d = JSON.parse(await f.text());
     if (!d || typeof d.weights !== 'object' || typeof d.workouts !== 'object') throw new Error();
     if (!confirm('가져온 데이터로 현재 기록을 덮어쓸까요?')) return;
-    db = { weights: d.weights || {}, workouts: d.workouts || {} };
+    db = { weights: d.weights || {}, workouts: d.workouts || {}, meals: d.meals || {} };
     save();
     renderAll();
     toast('가져오기 완료');

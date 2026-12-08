@@ -188,3 +188,38 @@ input:focus { border-color: var(--primary); }
   font-size: 14px; opacity: 0; pointer-events: none; transition: .2s; white-space: nowrap;
 }
 .toast.show { opacity: .95; transform: translateX(-50%) translateY(0); }
+
+/* ---------- 식단 ---------- */
+.meal-list:empty::before { content: "아직 식단 기록이 없어요"; color: var(--muted); font-size: 14px; display: block; padding: 4px 0 8px; }
+.meal-slot { font-size: 12px; font-weight: 700; color: var(--muted); margin: 10px 0 0; display: flex; justify-content: space-between; }
+.ex-form .row.row3 { grid-template-columns: 1fr 1.3fr 1fr; }
+.sum { display: block; padding: 8px 0; font-size: 16px; font-weight: 700; color: var(--text); }
+.slot-seg { align-self: flex-start; }
+.photo-btn {
+  width: 100%; margin: 10px 0 4px; background: color-mix(in srgb, var(--primary) 12%, transparent);
+  color: var(--primary); border: 1px dashed color-mix(in srgb, var(--primary) 50%, transparent);
+}
+.photo-btn:disabled { opacity: .6; }
+
+.kbar { fill: var(--primary); opacity: .85; }
+
+.sheet-backdrop {
+  position: fixed; inset: 0; z-index: 20; background: rgb(0 0 0 / .45);
+  display: flex; align-items: flex-end; justify-content: center;
+}
+.sheet-backdrop[hidden] { display: none; }
+.sheet {
+  background: var(--card); width: 100%; max-width: 640px; max-height: 88vh; overflow-y: auto;
+  border-radius: 18px 18px 0 0; padding: 18px 16px calc(16px + env(safe-area-inset-bottom));
+}
+.sheet-img { width: 100%; max-height: 220px; object-fit: cover; border-radius: 12px; margin-bottom: 10px; }
+.sheet-img:not([src]) { display: none; }
+.ai-item { display: grid; grid-template-columns: auto 1fr; gap: 6px 10px; align-items: center; padding: 10px 0; border-bottom: 1px solid var(--line); }
+.ai-item input[type=checkbox] { width: 22px; height: 22px; accent-color: var(--primary); }
+.ai-item .ai-fields { display: grid; grid-template-columns: 2fr 1fr 1fr; gap: 6px; }
+.ai-item .ai-fields input { padding: 8px; }
+.ai-item .ai-fields label { display: flex; flex-direction: column; gap: 2px; font-size: 11px; color: var(--muted); }
+.ai-total { font-weight: 700; margin: 12px 0 4px; }
+.spinner { width: 28px; height: 28px; border: 3px solid var(--line); border-top-color: var(--primary); border-radius: 50%; animation: spin 0.8s linear infinite; margin: 20px auto 10px; }
+@keyframes spin { to { transform: rotate(360deg); } }
+.center { text-align: center; }
