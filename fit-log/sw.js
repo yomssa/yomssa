@@ -1,5 +1,5 @@
 // 앱 파일을 캐시해서 오프라인에서도 열리게 함 (네트워크 우선, 실패 시 캐시)
-const CACHE = 'fitlog-v3';
+const CACHE = 'fitlog-v4';
 const FILES = ['./', 'index.html', 'style.css', 'app.js', 'meals.js', 'manifest.webmanifest', 'icon.svg', 'icons/icon-180.png', 'icons/icon-192.png', 'icons/icon-512.png'];
 
 self.addEventListener('install', (e) => {

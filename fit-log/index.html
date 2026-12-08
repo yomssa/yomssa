@@ -49,8 +49,10 @@
         <h2>식단 <span class="badge" id="mealTotal"></span></h2>
         <div id="mealList" class="meal-list"></div>
 
-        <button type="button" class="btn photo-btn" id="photoBtn">📷 사진으로 칼로리 분석</button>
-        <input type="file" id="photoInput" accept="image/*" hidden />
+        <div class="ask-row">
+          <button type="button" class="btn photo-btn" id="askBtn">💬 Claude 앱에 물어보기</button>
+          <button type="button" class="btn photo-btn" id="pasteBtn">📋 답변 붙여넣기</button>
+        </div>
 
         <form id="mealForm" class="ex-form" autocomplete="off">
           <div class="seg slot-seg" id="slotSeg">
@@ -133,16 +135,6 @@
         <ul class="history" id="history"></ul>
       </div>
       <div class="card">
-        <h2>사진 칼로리 분석 설정</h2>
-        <p class="hint">음식 사진을 AI(Claude)가 보고 칼로리를 추정해요. 사용하려면 Anthropic API 키가 필요해요. 키는 이 휴대폰에만 저장되고, 사진 분석할 때 Anthropic에만 전송돼요. 백업 파일에는 들어가지 않아요.</p>
-        <input type="password" id="apiKey" placeholder="sk-ant-..." autocomplete="off" autocapitalize="off" spellcheck="false" />
-        <div class="form-actions" style="margin-top:8px">
-          <button class="btn ghost" id="apiKeyClear">지우기</button>
-          <button class="btn primary" id="apiKeySave">저장</button>
-        </div>
-        <p class="hint" id="apiKeyState"></p>
-      </div>
-      <div class="card">
         <h2>데이터 백업</h2>
         <p class="hint">기록은 이 휴대폰 안에만 저장돼요. 기기를 바꾸거나 앱을 지우기 전에 꼭 내보내기로 백업하세요. (아이폰은 공유 시트에서 '파일에 저장'을 고르면 iCloud Drive에 보관돼요)</p>
         <p class="hint" id="lastBackup"></p>
@@ -163,8 +155,7 @@
 
   <div class="sheet-backdrop" id="sheet" hidden>
     <div class="sheet" role="dialog" aria-modal="true" aria-labelledby="sheetTitle">
-      <h2 id="sheetTitle">사진 분석 결과</h2>
-      <img id="sheetImg" class="sheet-img" alt="" />
+      <h2 id="sheetTitle"></h2>
       <div id="sheetBody"></div>
       <div class="form-actions">
         <button class="btn ghost" id="sheetClose">닫기</button>

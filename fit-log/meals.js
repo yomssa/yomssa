@@ -1,8 +1,7 @@
 'use strict';
-/* 식단 기록 + 사진 칼로리 분석 (app.js 다음에 로드됨) */
+/* 식단 기록 + Claude 앱 답변 붙여넣기 (app.js 다음에 로드됨) */
 
 const SLOTS = { breakfast: '아침', lunch: '점심', dinner: '저녁', snack: '간식' };
-const API_KEY_STORE = KEY + '.apiKey';
 let mealEditingId = null;
 let mealSlot = guessSlot();
 
@@ -186,123 +185,87 @@ function renderKcalChart(days) {
   $('kcalSummary').textContent = `기록한 ${logged.length}일 평균 ${avg.toLocaleString()} kcal`;
 }
 
-/* ---------- API 키 설정 ---------- */
-function getApiKey() {
-  try { return localStorage.getItem(API_KEY_STORE) || ''; } catch (e) { return ''; }
-}
-function renderApiKeyState() {
-  const k = getApiKey();
-  $('apiKey').value = '';
-  $('apiKeyState').textContent = k ? `저장된 키: ${k.slice(0, 10)}…${k.slice(-4)}` : '저장된 키가 없어요';
-}
-$('apiKeySave').onclick = () => {
-  const v = $('apiKey').value.trim();
-  if (!v.startsWith('sk-ant-')) { toast('sk-ant- 로 시작하는 키를 넣어주세요'); return; }
-  try { localStorage.setItem(API_KEY_STORE, v); toast('API 키 저장됨'); } catch (e) { toast('저장 실패'); }
-  renderApiKeyState();
-};
-$('apiKeyClear').onclick = () => {
-  if (!confirm('저장된 API 키를 지울까요?')) return;
-  try { localStorage.removeItem(API_KEY_STORE); } catch (e) { /* 무시 */ }
-  renderApiKeyState();
-  toast('API 키 삭제됨');
-};
+/* ---------- Claude 앱에 물어보고 답변 붙여넣기 (추가 비용 없음) ---------- */
+// 예전 버전에서 저장했던 API 키가 있으면 지움
+try { localStorage.removeItem(KEY + '.apiKey'); } catch (e) { /* 무시 */ }
 
-/* ---------- 사진 칼로리 분석 ---------- */
-// Anthropic 공식 SDK를 필요할 때만 불러옴 (오프라인일 때 앱 기본 기능은 그대로 동작)
-const SDK_URL = 'https://cdn.jsdelivr.net/npm/@anthropic-ai/sdk@1.12.0/+esm';
-let sdkPromise = null;
-const loadSdk = () => (sdkPromise ||= import(SDK_URL).catch((e) => { sdkPromise = null; throw e; }));
+const ASK_PROMPT = `이 음식 사진의 칼로리를 알려줘.
+사진에 있는 음식을 하나씩, 아래 형식으로 한 줄에 하나씩 써 줘. 다른 설명은 맨 마지막 줄에 짧게.
 
-const FOOD_SCHEMA = {
-  type: 'object',
-  properties: {
-    items: {
-      type: 'array',
-      items: {
-        type: 'object',
-        properties: {
-          name: { type: 'string', description: '한국어 음식 이름' },
-          qty: { type: 'number', description: '사진에 보이는 개수(또는 인분)' },
-          kcal_per_unit: { type: 'number', description: '1개(1인분)당 추정 칼로리' },
-        },
-        required: ['name', 'qty', 'kcal_per_unit'],
-        additionalProperties: false,
-      },
-    },
-    note: { type: 'string', description: '추정 근거나 주의점을 한국어 한두 문장으로' },
-  },
-  required: ['items', 'note'],
-  additionalProperties: false,
-};
+음식이름 | 개수 | 1개당kcal
 
-const PROMPT = `이 사진에 있는 음식을 하나씩 찾아서 각 음식의 이름, 개수(또는 인분), 1개(1인분)당 칼로리를 추정해 주세요.
-- 이름은 한국어로, 사용자가 식단 기록에 그대로 쓸 수 있게 짧게 써 주세요.
-- 개수는 사진에서 보이는 양 기준으로 추정하고, 셀 수 없는 음식은 인분으로 표현해 주세요.
-- 칼로리는 한국에서 흔한 1회 제공량 기준의 현실적인 값으로 추정해 주세요.
-- 음식이 없으면 items를 비우고 note에 이유를 써 주세요.`;
+예시)
+김밥 | 1 | 480
+바나나 | 2 | 90
 
-// 사진을 1280px 이하 JPEG로 줄여서 전송량과 비용을 줄임
-async function shrinkImage(file) {
-  const bmp = await createImageBitmap(file).catch(() => null);
-  let src = bmp;
-  if (!src) {
-    src = await new Promise((resolve, reject) => {
-      const img = new Image();
-      img.onload = () => resolve(img);
-      img.onerror = reject;
-      img.src = URL.createObjectURL(file);
-    });
-  }
-  const w0 = src.width || src.naturalWidth, h0 = src.height || src.naturalHeight;
-  const scale = Math.min(1, 1280 / Math.max(w0, h0));
-  const c = document.createElement('canvas');
-  c.width = Math.round(w0 * scale);
-  c.height = Math.round(h0 * scale);
-  c.getContext('2d').drawImage(src, 0, 0, c.width, c.height);
-  const dataUrl = c.toDataURL('image/jpeg', 0.85);
-  return { dataUrl, base64: dataUrl.split(',')[1] };
-}
+- 셀 수 없는 음식은 인분으로 개수를 써 줘 (예: 0.5, 1)
+- 칼로리는 한국에서 흔한 1회 제공량 기준으로 추정해 줘`;
 
-async function analyzePhoto(base64) {
-  const { default: Anthropic } = await loadSdk();
-  const client = new Anthropic({ apiKey: getApiKey(), dangerouslyAllowBrowser: true });
+async function copyText(text) {
   try {
-    const response = await client.beta.messages.create({
-      model: 'claude-opus-5-5',
-      max_tokens: 16000,
-      betas: ['server-side-fallback-2026-07-01'],
-      fallbacks: 'default',
-      output_config: { effort: 'medium', format: { type: 'json_schema', schema: FOOD_SCHEMA } },
-      messages: [{
-        role: 'user',
-        content: [
-          { type: 'image', source: { type: 'base64', media_type: 'image/jpeg', data: base64 } },
-          { type: 'text', text: PROMPT },
-        ],
-      }],
-    });
-    if (response.stop_reason === 'refusal') throw new Error('이 사진은 분석할 수 없어요.');
-    if (response.stop_reason === 'max_tokens') throw new Error('응답이 너무 길어 중간에 끊겼어요. 다시 시도해 주세요.');
-    const text = response.content.filter((b) => b.type === 'text').map((b) => b.text).join('');
-    return JSON.parse(text);
+    await navigator.clipboard.writeText(text);
+    return true;
   } catch (e) {
-    if (e instanceof Anthropic.AuthenticationError) throw new Error('API 키가 올바르지 않아요. 전체 기록 탭에서 키를 확인해 주세요.');
-    if (e instanceof Anthropic.PermissionDeniedError) throw new Error('이 API 키로는 사용할 수 없어요. 결제 정보나 권한을 확인해 주세요.');
-    if (e instanceof Anthropic.RateLimitError) throw new Error('요청이 많아요. 잠시 후 다시 시도해 주세요.');
-    if (e instanceof Anthropic.BadRequestError) {
-      const msg = String(e.message || '');
-      if (/credit|balance|billing/i.test(msg)) throw new Error('API 크레딧이 부족해요. Anthropic 콘솔에서 충전해 주세요.');
-      throw new Error('요청이 거부됐어요: ' + msg.slice(0, 120));
-    }
-    if (e instanceof Anthropic.APIConnectionError) throw new Error('인터넷 연결을 확인해 주세요.');
-    if (e instanceof Anthropic.APIError) throw new Error(`분석 서버 오류(${e.status ?? '?'}). 잠시 후 다시 시도해 주세요.`);
-    throw e;
+    // 예전 방식으로 복사
+    const ta = document.createElement('textarea');
+    ta.value = text;
+    ta.setAttribute('readonly', '');
+    ta.style.position = 'fixed';
+    ta.style.opacity = '0';
+    document.body.appendChild(ta);
+    ta.select();
+    ta.setSelectionRange(0, text.length);
+    let ok = false;
+    try { ok = document.execCommand('copy'); } catch (e2) { ok = false; }
+    ta.remove();
+    return ok;
   }
 }
 
-function openSheet(dataUrl) {
-  if (dataUrl) $('sheetImg').src = dataUrl; else $('sheetImg').removeAttribute('src');
+$('askBtn').onclick = async () => {
+  const ok = await copyText(ASK_PROMPT);
+  openSheet('Claude 앱에 물어보기');
+  $('sheetBody').innerHTML = `
+    <ol class="steps">
+      <li>${ok ? '✅ 질문 문구가 <b>복사됐어요.</b>' : '아래 문구를 길게 눌러 복사하세요.'}</li>
+      <li><b>Claude 앱</b>을 열고 음식 사진을 올린 뒤, 입력창에 <b>붙여넣기</b> 해서 보내세요.</li>
+      <li>Claude 답변을 <b>복사</b>한 다음 핏로그로 돌아와 <b>📋 답변 붙여넣기</b>를 누르세요.</li>
+    </ol>
+    <pre class="prompt-box">${esc(ASK_PROMPT)}</pre>
+    <a class="btn primary block" href="https://claude.ai/new" target="_blank" rel="noopener">Claude 열기</a>`;
+};
+
+// Claude 답변에서 "음식 | 개수 | kcal" 줄을 찾아냄
+function parseAnswer(text) {
+  const items = [];
+  for (let raw of String(text).split(/\r?\n/)) {
+    let line = raw.replace(/[*`]/g, '').replace(/^\s*(?:[-•·]|\d+[.)])\s+/, '').trim();
+    if (!line || /^\|?\s*:?-{2,}/.test(line)) continue; // 표 구분선
+    let parts = line.replace(/^\||\|$/g, '').split(/\s*[|\t]\s*/).map((x) => x.trim()).filter(Boolean);
+    let name, qty, kcal;
+    if (parts.length >= 3) {
+      name = parts[0];
+      qty = parseFloat(parts[1].replace(/,/g, ''));
+      kcal = parseFloat(parts[2].replace(/,/g, ''));
+    } else {
+      // "김밥 1줄 480kcal" 같은 문장형도 최대한 읽기
+      const m = line.match(/^(.+?)\s*[:：]?\s*(\d+(?:\.\d+)?)\s*(?:개|인분|줄|조각|공기|그릇|컵|잔|봉지|장|알|쪽|g)?(?:\s+|\s*[,x×]\s*)(?:개당|1개당|각)?\s*(?:약\s*)?(\d[\d,]*(?:\.\d+)?)\s*kcal/i);
+      if (!m) continue;
+      [, name, qty, kcal] = m;
+      qty = parseFloat(qty);
+      kcal = parseFloat(String(kcal).replace(/,/g, ''));
+    }
+    if (!name || isNaN(kcal) || /음식\s*이름|^음식$/.test(name)) continue; // 머리글 줄 제외
+    if (/^(합계|총|전체|대략|약|모두|총합)/.test(name.replace(/[^\p{L}]/gu, ''))) continue; // 합계 줄 제외
+    name = name.replace(/^[^\p{L}\p{N}]+/u, '').slice(0, 40);
+    if (!name) continue;
+    items.push({ name, qty: isNaN(qty) || qty <= 0 ? 1 : qty, kcal_per_unit: kcal });
+  }
+  return items;
+}
+
+function openSheet(title) {
+  $('sheetTitle').textContent = title;
   $('sheetAdd').hidden = true;
   $('sheet').hidden = false;
   document.body.style.overflow = 'hidden';
@@ -310,51 +273,69 @@ function openSheet(dataUrl) {
 function closeSheet() {
   $('sheet').hidden = true;
   document.body.style.overflow = '';
-  $('sheetImg').removeAttribute('src');
 }
 $('sheetClose').onclick = closeSheet;
 $('sheet').addEventListener('click', (e) => { if (e.target === $('sheet')) closeSheet(); });
 
-function renderAiResult(result) {
-  const items = result.items || [];
-  const note = result.note ? `<p class="hint">${esc(result.note)}</p>` : '';
+function renderParsed(items) {
+  const box = $('parsed');
   if (!items.length) {
-    $('sheetBody').innerHTML = `<p class="center">음식을 찾지 못했어요.</p>${note}`;
+    box.innerHTML = $('pasteArea').value.trim()
+      ? '<p class="hint">음식을 찾지 못했어요. "음식 | 개수 | 칼로리" 형식인지 확인해 주세요.</p>'
+      : '';
+    $('sheetAdd').hidden = true;
     return;
   }
-  $('sheetBody').innerHTML = `
-    <div class="seg slot-seg" id="aiSlotSeg" style="margin-bottom:6px">
+  box.innerHTML = `
+    <div class="seg slot-seg" id="aiSlotSeg" style="margin:8px 0 6px">
       ${Object.entries(SLOTS).map(([k, v]) => `<button type="button" data-slot="${k}" class="${k === mealSlot ? 'on' : ''}">${v}</button>`).join('')}
     </div>
-    ${items.map((it, i) => `
-      <div class="ai-item" data-i="${i}">
+    ${items.map((it) => `
+      <div class="ai-item">
         <input type="checkbox" checked aria-label="추가" />
         <div class="ai-fields">
           <label>음식<input type="text" class="ai-name" value="${esc(it.name)}" /></label>
-          <label>개수<input type="number" inputmode="decimal" step="0.5" min="0" class="ai-qty" value="${Math.round(it.qty * 10) / 10 || 1}" /></label>
-          <label>1개당 kcal<input type="number" inputmode="numeric" min="0" class="ai-kcal" value="${Math.round(it.kcal_per_unit) || 0}" /></label>
+          <label>개수<input type="number" inputmode="decimal" step="0.5" min="0" class="ai-qty" value="${Math.round(it.qty * 10) / 10}" /></label>
+          <label>1개당 kcal<input type="number" inputmode="numeric" min="0" class="ai-kcal" value="${Math.round(it.kcal_per_unit)}" /></label>
         </div>
       </div>`).join('')}
     <p class="ai-total" id="aiTotal"></p>
-    ${note}
-    <p class="hint">AI 추정치라 실제와 다를 수 있어요. 숫자를 고친 뒤 추가하세요.</p>`;
-  const updateTotal = () => {
-    let t = 0;
-    for (const row of $('sheetBody').querySelectorAll('.ai-item')) {
-      if (!row.querySelector('input[type=checkbox]').checked) continue;
-      t += (parseFloat(row.querySelector('.ai-qty').value) || 1) * (parseFloat(row.querySelector('.ai-kcal').value) || 0);
-    }
-    $('aiTotal').textContent = `합계 약 ${Math.round(t).toLocaleString()} kcal`;
-  };
-  $('sheetBody').addEventListener('input', updateTotal);
-  $('aiSlotSeg').addEventListener('click', (e) => {
-    const b = e.target.closest('button');
+    <p class="hint">추정치라 실제와 다를 수 있어요. 숫자를 고친 뒤 추가하세요.</p>`;
+  updateParsedTotal();
+  $('sheetAdd').hidden = false;
+}
+function updateParsedTotal() {
+  let t = 0;
+  for (const row of $('sheetBody').querySelectorAll('.ai-item')) {
+    if (!row.querySelector('input[type=checkbox]').checked) continue;
+    t += (parseFloat(row.querySelector('.ai-qty').value) || 1) * (parseFloat(row.querySelector('.ai-kcal').value) || 0);
+  }
+  if ($('aiTotal')) $('aiTotal').textContent = `합계 약 ${Math.round(t).toLocaleString()} kcal`;
+}
+
+$('pasteBtn').onclick = async () => {
+  openSheet('답변 붙여넣기');
+  $('sheetBody').innerHTML = `
+    <p class="hint" style="margin-top:0">Claude 답변을 아래 칸에 붙여넣으세요. (칸을 길게 누르고 '붙여넣기')</p>
+    <textarea id="pasteArea" class="paste-area" rows="6" placeholder="김밥 | 1 | 480&#10;떡볶이 | 1 | 500"></textarea>
+    <div id="parsed"></div>`;
+  $('pasteArea').addEventListener('input', () => renderParsed(parseAnswer($('pasteArea').value)));
+  $('parsed').addEventListener('input', updateParsedTotal);
+  $('parsed').addEventListener('change', updateParsedTotal);
+  $('parsed').addEventListener('click', (e) => {
+    const b = e.target.closest('#aiSlotSeg button');
     if (!b) return;
     for (const x of $('aiSlotSeg').children) x.classList.toggle('on', x === b);
   });
-  updateTotal();
-  $('sheetAdd').hidden = false;
-}
+  // 클립보드에서 바로 읽기 시도 (아이폰은 '붙여넣기' 확인 버튼이 뜰 수 있음)
+  try {
+    const text = await navigator.clipboard.readText();
+    if (text && parseAnswer(text).length && !$('pasteArea').value) {
+      $('pasteArea').value = text;
+      renderParsed(parseAnswer(text));
+    }
+  } catch (e) { /* 권한이 없으면 직접 붙여넣기 */ }
+};
 
 $('sheetAdd').onclick = () => {
   const slot = $('aiSlotSeg')?.querySelector('.on')?.dataset.slot || mealSlot;
@@ -373,36 +354,7 @@ $('sheetAdd').onclick = () => {
   toast(`${picked.length}개 음식 추가됨`);
 };
 
-$('photoBtn').onclick = () => {
-  if (!getApiKey()) {
-    alert('사진 분석을 쓰려면 먼저 API 키를 저장해야 해요.\n\n아래 "전체 기록" 탭 → "사진 칼로리 분석 설정"에서 키를 넣어 주세요.');
-    return;
-  }
-  $('photoInput').click();
-};
-
-$('photoInput').onchange = async (e) => {
-  const file = e.target.files[0];
-  e.target.value = '';
-  if (!file) return;
-  $('photoBtn').disabled = true;
-  try {
-    const { dataUrl, base64 } = await shrinkImage(file);
-    openSheet(dataUrl);
-    $('sheetBody').innerHTML = '<div class="spinner"></div><p class="center hint">AI가 음식을 분석하고 있어요… (10~30초)</p>';
-    const result = await analyzePhoto(base64);
-    if (!$('sheet').hidden) renderAiResult(result);
-  } catch (err) {
-    if ($('sheet').hidden) openSheet(null);
-    const msg = err && err.message && /[가-힣]/.test(err.message) ? err.message : '분석에 실패했어요. 인터넷 연결을 확인하고 다시 시도해 주세요.';
-    $('sheetBody').innerHTML = `<p class="center">⚠️ ${esc(msg)}</p>`;
-  } finally {
-    $('photoBtn').disabled = false;
-  }
-};
-
 /* ---------- 시작 ---------- */
 resetMealForm();
 renderMeals();
 renderMealNames();
-renderApiKeyState();
